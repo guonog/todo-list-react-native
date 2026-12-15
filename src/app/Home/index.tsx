@@ -1,0 +1,146 @@
+import { useState, useEffect } from 'react';
+import { StatusBar } from 'expo-status-bar';
+import { Image, View, TouchableOpacity, Text, FlatList, Alert } from 'react-native';
+import {Button} from '@/components/Button';
+import { Input } from '@/components/Input';
+import {Filter} from '@/components/Filter';
+import { Item } from '@/components/Item';
+import styles from './styles';
+
+import {FilterStatus} from '@/types/FilterStatus';
+import { itemsStorage, ItemStorage } from '@/storage/itemsStorage';
+
+const FILTER_STATUS: FilterStatus[] = [FilterStatus.PENDING, FilterStatus.DONE];
+
+export function Home() {
+
+  const [filter, setFilter] = useState<FilterStatus>(FilterStatus.PENDING);
+  const [description, setDescription] = useState('');
+  const [items, setItems] = useState<ItemStorage[]>([]);
+
+  async function handleAdd() {
+   if(!description.trim()) {
+    return Alert.alert("Adicionar", "Informe a descrição para adicionar.");
+   }
+
+   const newItem = {
+    id: Math.random().toString(36).substring(2),
+    description,
+    status: FilterStatus.PENDING,
+   };
+
+    await itemsStorage.add(newItem);
+    await itemsByStatus();
+    
+    Alert.alert("Adicionar", "Item adicionado: " + description);
+    setFilter(FilterStatus.PENDING);
+    setDescription('');
+  }
+
+  async function handleRemove(itemId: string) {
+    try {
+      await itemsStorage.remove(itemId);
+      await itemsByStatus();      
+    } catch (error) {
+      console.error('Error removing item:', error);
+      Alert.alert('Remover', 'Não foi possível remover o item.');
+    }
+  }
+
+  function handleClear() {
+    Alert.alert( 'Limpar', 'Tem certeza que deseja limpar todos os itens?',
+      [
+        { text: 'Cancelar', style: 'cancel' },
+        { text: 'Sim', onPress: async () => { await onClear() }},
+      ]
+    );
+  }
+
+  async function handleToggleItemStatus(itemId: string) {
+    try {
+      await itemsStorage.toggleStatus(itemId);
+      await itemsByStatus();
+    } catch (error) {
+      console.error('Error toggling item status:', error);
+      Alert.alert('Erro', 'Não foi possível alterar o status do item.');
+    }
+  }
+
+  async function onClear() {
+    try {
+      await itemsStorage.clear();
+      setItems([]);
+    } catch (error) {
+      console.error('Error clearing items:', error);
+      Alert.alert('Limpar', 'Não foi possível limpar os itens.');
+    }
+  }
+
+  async function itemsByStatus() {
+    try {
+      const response = await itemsStorage.getByStatus(filter);
+      setItems(response);
+    } catch (error) {
+      console.error('Error get items:', error);
+      Alert.alert('Erro', 'Não foi possível carregar os itens.');
+    }
+  }
+
+  useEffect(() => {
+    itemsByStatus();
+  }, [filter]);
+
+  return (
+    <View style={styles.container}>
+      <Image source={require('@/assets/logo.png')} style={styles.logo} />
+
+      <View style={styles.form}>  
+        <Input 
+          placeholder="O que você precisa comprar?" 
+          onChangeText={setDescription} 
+          value={description}
+        />
+        <Button title="Adicionar" onPress={() => handleAdd()} />
+      </View>
+
+      <View style={styles.content}>
+        <View style={styles.header}>
+        {
+          FILTER_STATUS.map((status) => (
+            <Filter 
+              key={status}
+              status={status} 
+              isActive={status === filter}
+              onPress={() => setFilter(status)} 
+            />
+          ))
+        }
+        <TouchableOpacity style={styles.clearButton} onPress={() => handleClear()}>
+          <Text style={styles.clearText}>Limpar</Text>
+        </TouchableOpacity>
+        </View>
+
+        <FlatList
+          data={items}
+          keyExtractor={(item) => item.id}
+          renderItem={({ item }) => (
+            <Item 
+              data={item} 
+              onRemove={() => handleRemove(item.id)} 
+              onStatus={() => handleToggleItemStatus(item.id)} 
+            />
+          )}
+          showsVerticalScrollIndicator={false}
+          ItemSeparatorComponent={() => <View style={styles.separator} />}      
+          contentContainerStyle={styles.listContent}  
+          ListEmptyComponent={() => (
+              <Text style={styles.emptyText}>Nenhum item encontrado</Text>
+          )}  
+        />
+
+      </View>
+      <StatusBar style="auto" />
+    </View>
+  );
+}
+
